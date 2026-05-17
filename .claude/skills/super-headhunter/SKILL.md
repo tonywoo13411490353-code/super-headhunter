@@ -17,15 +17,33 @@ arguments: [name, position]
 
 ## 阶段 0：启动与身份验证
 
+### 步骤 0.0：名称归一化（去重关键，必须在所有搜索之前执行）
+
+```bash
+python script/normalize_name.py "{{NAME}}" <项目根目录>
+```
+读取输出：`temp/<归一化名>/source/normalize_info.json`，提取归一化名称存入变量 `{{NORMALIZED_NAME}}`。
+
+**归一化规则**：
+- 所有人名统一通过 Wikipedia API 获取标准英文页面标题
+- 例如：`艾伦·图灵` → `Alan_Turing`，`Alan Turing` → `Alan_Turing`，`图灵` → `Alan_Turing`
+- 中文/英文/拼音/繁体名自动合并到同一目录
+- **目录名铁律**：所有 `temp/` 下的目录名必须使用 `{{NORMALIZED_NAME}}`，禁止使用 `{{NAME}}` 作为目录名
+
+| `data_exists` | 动作 |
+|---------------|------|
+| `true` | **跳过所有搜索**，直接读取 `temp/{{NORMALIZED_NAME}}/source/` 下已有 `.md` 文件，进入阶段 1.5 |
+| `false` | 继续执行 Gate 0 及后续搜索 |
+
 ### 步骤 0.1：身份验证（Gate 0）
 
 **第一关：真实性检查**
-1. **调用搜索脚本验证**：
+1. **调用搜索脚本验证**（搜索查询用 `{{NAME}}`，目录名用 `{{NORMALIZED_NAME}}`）：
    ```bash
-   python script/search_engines/duckduckgo_search.py "{{NAME}} 真实人物 维基百科" <项目根目录> {{NAME}} gate0 5
-   python script/search_engines/webpage_search.py "{{NAME}} biography" <项目根目录> {{NAME}} gate0 5
+   python script/search_engines/duckduckgo_search.py "{{NAME}} 真实人物 维基百科" <项目根目录> {{NORMALIZED_NAME}} gate0 5
+   python script/search_engines/webpage_search.py "{{NAME}} biography" <项目根目录> {{NORMALIZED_NAME}} gate0 5
    ```
-   - 读取脚本输出：`temp/{{NAME}}/source/gate0/duckduckgo_results.md` 和 `webpage_results.md`
+   - 读取脚本输出：`temp/{{NORMALIZED_NAME}}/source/gate0/duckduckgo_results.md` 和 `webpage_results.md`
    - 若结果为空或指向虚构角色（如"孙悟空"、"钢铁侠"），立即拦截：
      > ❌ Gate 0 未通过："{{NAME}}" 不是可验证的真实人物。请提供真实存在的公众人物。
    - 若结果存在但信息极少（<3 条可用结果），降级为「实验性 Agent」，扩大诚实边界
@@ -34,7 +52,7 @@ arguments: [name, position]
 **第二关：同名消歧**
 1. **调用搜索脚本**：
    ```bash
-   python script/search_engines/duckduckgo_search.py "{{NAME}} 同名 多个 不同领域" <项目根目录> {{NAME}} gate0 5
+   python script/search_engines/duckduckgo_search.py "{{NAME}} 同名 多个 不同领域" <项目根目录> {{NORMALIZED_NAME}} gate0 5
    ```
 2. 读取结果，检查是否有多个知名同名人物
 3. 若发现多个同名人物，输出消歧菜单：
@@ -134,7 +152,7 @@ arguments: [name, position]
 **双写策略**：
 - **主副本**：`~/.claude/agents/{{FILENAME}}`（必须成功，否则阻塞）
 - **项目副本**：`./.claude/agents/{{FILENAME}}`（失败仅警告，用于版本控制）
-- **调研目录**：`<项目根目录>/temp/{{NAME}}/source/`（所有 Collector 素材落此处）
+- **调研目录**：`<项目根目录>/temp/{{NORMALIZED_NAME}}/source/`（所有 Collector 素材落此处）
 
 ### 步骤 0.5：临时调研目录（防丢失）
 
@@ -145,7 +163,7 @@ arguments: [name, position]
 ```
 <项目根目录>/
 └── temp/
-    └── {{NAME}}/
+    └── {{NORMALIZED_NAME}}/
         └── source/
             ├── collector_01_career.md      — Agent 1 职业轨迹
             ├── collector_02_skills.md      — Agent 2 技能证据
@@ -186,41 +204,32 @@ arguments: [name, position]
 3. 若某 Collector 失败（LOW_DATA/TIMEOUT），标记该任务 completed 并备注失败原因
 4. 阶段 1.5 必须等待全部 Collector 任务 completed 后才标记为 in_progress
 
-**失败处理**：若 TaskCreate 失败（API 限制/工具不可用），使用 `status.md` 文件作为降级方案，写入 `temp/{{NAME}}/source/status.md`。
+**失败处理**：若 TaskCreate 失败（API 限制/工具不可用），使用 `status.md` 文件作为降级方案，写入 `temp/{{NORMALIZED_NAME}}/source/status.md`。
 
 ---
 
 ## 阶段 1：信息采集（Collector 层）
 
-**前置操作 0：人名归一化（去重关键）**
+**前置操作 0：读取归一化结果**
 
-```bash
-python script/normalize_name.py "{{NAME}}" <项目根目录>
-```
-读取输出：`temp/<归一化名>/source/normalize_info.json`
+读取 `temp/{{NORMALIZED_NAME}}/source/normalize_info.json` 中的 `data_exists` 字段：
 
 | `data_exists` | 动作 |
 |---------------|------|
-| `true` | **跳过所有搜索**，直接读取已有 `.md` 文件，进入阶段 1.5 |
+| `true` | **跳过所有搜索**，直接读取 `temp/{{NORMALIZED_NAME}}/source/` 下已有 `.md` 文件，进入阶段 1.5 |
 | `false` | 使用归一化后的名称进行搜索下载 |
-
-**归一化规则**：
-- 所有人名统一通过 Wikipedia API 获取标准英文页面标题
-- 例如：`艾伦·图灵` → `Alan_Turing`，`Alan Turing` → `Alan_Turing`，`图灵` → `Alan_Turing`
-- 中文/英文/拼音/繁体名自动合并到同一目录
-- 目录名使用归一化后的英文名：`temp/Alan_Turing/source/`
 
 **前置操作 1：创建所有 Collector 目录**
 ```bash
-mkdir -p temp/{{NAME}}/source/collector_01
-mkdir -p temp/{{NAME}}/source/collector_02
-mkdir -p temp/{{NAME}}/source/collector_03
-mkdir -p temp/{{NAME}}/source/collector_04
-mkdir -p temp/{{NAME}}/source/collector_05
-mkdir -p temp/{{NAME}}/source/collector_06
-mkdir -p temp/{{NAME}}/source/gate0
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_01
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_02
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_03
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_04
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_05
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_06
+mkdir -p temp/{{NORMALIZED_NAME}}/source/gate0
 ```
-**注意**：`{{NAME}}` 为归一化后的英文名称（如 `Alan_Turing`）。
+**注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。
 
 **核心原则**：6 个 Agent 严格分工，各扫门前雪，禁止越界。
 
@@ -245,51 +254,50 @@ mkdir -p temp/{{NAME}}/source/gate0
 #### Agent 1 著作（职业轨迹/著作/论文）
 **先创建目录**：
 ```bash
-mkdir -p temp/{{NAME}}/source/collector_01
+mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_01
 ```
-**执行搜索**：
+**执行搜索**（查询用 `{{NAME}}`，目录用 `{{NORMALIZED_NAME}}`）：
 ```bash
-python script/search_engines/academic_search.py "{{NAME}} {{POSITION}}" <项目根目录> {{NAME}} collector_01 10
-python script/search_engines/github_search.py "{{NAME}}" <项目根目录> {{NAME}} collector_01 10
-python script/search_engines/webpage_search.py "{{NAME}} biography career" <项目根目录> {{NAME}} collector_01 10
+python script/search_engines/academic_search.py "{{NAME}} {{POSITION}}" <项目根目录> {{NORMALIZED_NAME}} collector_01 10
+python script/search_engines/github_search.py "{{NAME}}" <项目根目录> {{NORMALIZED_NAME}} collector_01 10
+python script/search_engines/webpage_search.py "{{NAME}} biography career" <项目根目录> {{NORMALIZED_NAME}} collector_01 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_01/academic_results.md` + `github_results.md` + `webpage_results.md`
-**注意**：`{{NAME}}` 使用原始中文名（如 `艾伦·图灵`），禁止转拼音
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_01/academic_results.md` + `github_results.md` + `webpage_results.md`
 
 #### Agent 2 对话（播客/访谈/AMA）
 ```bash
-python script/search_engines/duckduckgo_search.py "{{NAME}} interview podcast talk" <项目根目录> {{NAME}} collector_02 10
-python script/search_engines/webpage_search.py "{{NAME}} interview transcript" <项目根目录> {{NAME}} collector_02 10
+python script/search_engines/duckduckgo_search.py "{{NAME}} interview podcast talk" <项目根目录> {{NORMALIZED_NAME}} collector_02 10
+python script/search_engines/webpage_search.py "{{NAME}} interview transcript" <项目根目录> {{NORMALIZED_NAME}} collector_02 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_02/duckduckgo_results.md` + `webpage_results.md`
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_02/duckduckgo_results.md` + `webpage_results.md`
 
 #### Agent 3 表达（Twitter/X/微博/短文）
 ```bash
-python script/search_engines/reddit_search.py "{{NAME}} opinion quote" <项目根目录> {{NAME}} collector_03 10
-python script/search_engines/duckduckgo_search.py "{{NAME}} quotes famous sayings" <项目根目录> {{NAME}} collector_03 10
+python script/search_engines/reddit_search.py "{{NAME}} opinion quote" <项目根目录> {{NORMALIZED_NAME}} collector_03 10
+python script/search_engines/duckduckgo_search.py "{{NAME}} quotes famous sayings" <项目根目录> {{NORMALIZED_NAME}} collector_03 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_03/reddit_results.md` + `duckduckgo_results.md`
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_03/reddit_results.md` + `duckduckgo_results.md`
 
 #### Agent 4 他者（他人评价/传记/批评）
 ```bash
-python script/search_engines/duckduckgo_search.py "{{NAME}} review biography criticism" <项目根目录> {{NAME}} collector_04 10
-python script/search_engines/reddit_search.py "{{NAME}} what do you think" <项目根目录> {{NAME}} collector_04 10
+python script/search_engines/duckduckgo_search.py "{{NAME}} review biography criticism" <项目根目录> {{NORMALIZED_NAME}} collector_04 10
+python script/search_engines/reddit_search.py "{{NAME}} what do you think" <项目根目录> {{NORMALIZED_NAME}} collector_04 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_04/duckduckgo_results.md` + `reddit_results.md`
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_04/duckduckgo_results.md` + `reddit_results.md`
 
 #### Agent 5 决策（重大决策/转折点/争议）
 ```bash
-python script/search_engines/duckduckgo_search.py "{{NAME}} decision controversy turning point" <项目根目录> {{NAME}} collector_05 10
-python script/search_engines/webpage_search.py "{{NAME}} key decision" <项目根目录> {{NAME}} collector_05 10
+python script/search_engines/duckduckgo_search.py "{{NAME}} decision controversy turning point" <项目根目录> {{NORMALIZED_NAME}} collector_05 10
+python script/search_engines/webpage_search.py "{{NAME}} key decision" <项目根目录> {{NORMALIZED_NAME}} collector_05 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_05/duckduckgo_results.md` + `webpage_results.md`
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_05/duckduckgo_results.md` + `webpage_results.md`
 
 #### Agent 6 时间线（生平/里程碑/最新动态）
 ```bash
-python script/search_engines/duckduckgo_search.py "{{NAME}} timeline life history" <项目根目录> {{NAME}} collector_06 10
-python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <项目根目录> {{NAME}} collector_06 10
+python script/search_engines/duckduckgo_search.py "{{NAME}} timeline life history" <项目根目录> {{NORMALIZED_NAME}} collector_06 10
+python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <项目根目录> {{NORMALIZED_NAME}} collector_06 10
 ```
-**输出**：`temp/{{NAME}}/source/collector_06/duckduckgo_results.md` + `webpage_results.md`
+**输出**：`temp/{{NORMALIZED_NAME}}/source/collector_06/duckduckgo_results.md` + `webpage_results.md`
 
 ### Agent 退出与移交协议
 
@@ -304,7 +312,7 @@ python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <�
 **Coordinator 协调**：
 - 并行启动 6 个 Agent
 - 收到 4 个 [完成] 即可进入阶段 1.5
-- 所有退出信号写入 `temp/{{NAME}}/source/status.md`
+- 所有退出信号写入 `temp/{{NORMALIZED_NAME}}/source/status.md`
 
 ### 搜索规则（防污染）
 
@@ -319,21 +327,21 @@ python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <�
 
 | 素材类型 | 处理方式 | 调用脚本 | 输出位置 |
 |---------|---------|---------|---------|
-| PDF 书籍/论文 | 直接读取 | `read_file` | `temp/{{NAME}}/source/books/` |
-| 视频文件 (MP4/MOV/AVI) | 提取音频 → 转录 | `script/extract_audio.py` + `script/transcribe.py` | `temp/{{NAME}}/source/transcripts/` |
-| 音频文件 (MP3/WAV/M4A) | 直接转录 | `script/transcribe.py` | `temp/{{NAME}}/source/transcripts/` |
-| 字幕文件 (SRT/VTT) | 清洗为纯文本 | `script/srt_to_transcript.py` | `temp/{{NAME}}/source/transcripts/` |
-| 网页/文章链接 | 爬取正文 | `script/fetch_article.py` | `temp/{{NAME}}/source/articles/` |
-| YouTube 视频 | 下载字幕/音频 | `script/download_subtitles.py` | `temp/{{NAME}}/source/transcripts/` |
-| B站 视频 | 下载 CC 字幕 | `script/download_bilibili_subtitles.py` | `temp/{{NAME}}/source/transcripts/` |
-| 播客 RSS | 下载音频 | `script/download_podcast.py` | `temp/{{NAME}}/source/audio/` |
+| PDF 书籍/论文 | 直接读取 | `read_file` | `temp/{{NORMALIZED_NAME}}/source/books/` |
+| 视频文件 (MP4/MOV/AVI) | 提取音频 → 转录 | `script/extract_audio.py` + `script/transcribe.py` | `temp/{{NORMALIZED_NAME}}/source/transcripts/` |
+| 音频文件 (MP3/WAV/M4A) | 直接转录 | `script/transcribe.py` | `temp/{{NORMALIZED_NAME}}/source/transcripts/` |
+| 字幕文件 (SRT/VTT) | 清洗为纯文本 | `script/srt_to_transcript.py` | `temp/{{NORMALIZED_NAME}}/source/transcripts/` |
+| 网页/文章链接 | 爬取正文 | `script/fetch_article.py` | `temp/{{NORMALIZED_NAME}}/source/articles/` |
+| YouTube 视频 | 下载字幕/音频 | `script/download_subtitles.py` | `temp/{{NORMALIZED_NAME}}/source/transcripts/` |
+| B站 视频 | 下载 CC 字幕 | `script/download_bilibili_subtitles.py` | `temp/{{NORMALIZED_NAME}}/source/transcripts/` |
+| 播客 RSS | 下载音频 | `script/download_podcast.py` | `temp/{{NORMALIZED_NAME}}/source/audio/` |
 
 **脚本调用格式**（Windows 兼容）：
 ```bash
-python script/download_subtitles.py <URL> <项目根目录> {{NAME}}
-python script/fetch_article.py <URL> <项目根目录> {{NAME}}
-python script/extract_audio.py <视频文件> <项目根目录> {{NAME}}
-python script/transcribe.py <音频文件> <项目根目录> {{NAME}}
+python script/download_subtitles.py <URL> <项目根目录> {{NORMALIZED_NAME}}
+python script/fetch_article.py <URL> <项目根目录> {{NORMALIZED_NAME}}
+python script/extract_audio.py <视频文件> <项目根目录> {{NORMALIZED_NAME}}
+python script/transcribe.py <音频文件> <项目根目录> {{NORMALIZED_NAME}}
 ```
 
 ---
@@ -345,12 +353,12 @@ python script/transcribe.py <音频文件> <项目根目录> {{NAME}}
 ### 步骤 1.5.1：读取调研文件
 
 ```
-read_file: temp/{{NAME}}/source/collector_01_career.md    — 职业轨迹
-read_file: temp/{{NAME}}/source/collector_02_skills.md    — 技能证据
-read_file: temp/{{NAME}}/source/collector_03_decisions.md — 决策记录
-read_file: temp/{{NAME}}/source/collector_04_peers.md     — 同行评价
-read_file: temp/{{NAME}}/source/collector_05_expression.md — 表达 DNA
-read_file: temp/{{NAME}}/source/collector_06_recent.md    — 最新动态
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_01_career.md    — 职业轨迹
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_02_skills.md    — 技能证据
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_03_decisions.md — 决策记录
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_04_peers.md     — 同行评价
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_05_expression.md — 表达 DNA
+read_file: temp/{{NORMALIZED_NAME}}/source/collector_06_recent.md    — 最新动态
 ```
 
 ### 步骤 1.5.2：Gate 1 资料质量检查
@@ -750,9 +758,9 @@ write_file: ./.claude/agents/{{FILENAME}}
 
 **Part C：合并调研文件（可选）**
 ```bash
-python script/merge_research.py <项目根目录> {{NAME}} {{POSITION}}
+python script/merge_research.py <项目根目录> {{NORMALIZED_NAME}} {{POSITION}}
 ```
-输出：`temp/{{NAME}}/{{NAME}}_{{POSITION}}_merged.md`
+输出：`temp/{{NORMALIZED_NAME}}/{{NORMALIZED_NAME}}_{{POSITION}}_merged.md`
 
 ### 步骤 6.3：质量校验
 
