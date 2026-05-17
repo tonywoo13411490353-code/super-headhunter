@@ -185,24 +185,35 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 
 **铁律**：临时文件夹创建后，必须立即创建完整 todolist。禁止在无任何 Task 的情况下进入阶段 1。
 
-**任务清单**（约 18 个，按阶段分组）：
+**执行方式**：按以下列表**逐个调用 TaskCreate**（不可省略、不可跳过、不可合并）：
 
-| 阶段 | 任务数 | 任务内容 |
-|------|--------|---------|
-| 阶段 0 | 3 | Gate 0 验证、语言锁定、参数解析 |
-| 阶段 1 | 7 | 6 个 Collector 搜索 + 结果写入 |
-| 阶段 1.5 | 3 | Gate 1 质量检查、岗位诊断、锁定岗位 |
-| 阶段 2 | 2 | 6 维评分、description 提炼 |
-| 阶段 3-4 | 2 | 原型混合、加载本地原型片段 |
-| 阶段 5 | 1 | 模板拼装与合成 |
-| 阶段 5.5 | 1 | 独立评审 |
-| 阶段 6 | 1 | 输出与安装 |
+```
+TaskCreate: Gate 0 — Identity verification & disambiguation
+TaskCreate: Language lock — Detect and lock output language
+TaskCreate: Parameter parsing — Extract NAME and POSITION from input
+TaskCreate: Collector 01 — Career trajectory (academic/github/webpage)
+TaskCreate: Collector 02 — Interviews/podcasts
+TaskCreate: Collector 03 — Expression DNA (quotes/opinions)
+TaskCreate: Collector 04 — Peer evaluations
+TaskCreate: Collector 05 — Decisions/controversies
+TaskCreate: Collector 06 — Timeline/biography
+TaskCreate: Write collector results to files (6 consolidated .md files)
+TaskCreate: Gate 1 quality check
+TaskCreate: Position diagnosis
+TaskCreate: Lock position
+TaskCreate: 6-dimension cognitive scoring (D1-D6)
+TaskCreate: Description extraction & quality check
+TaskCreate: Archetype blending + load reference snippets
+TaskCreate: Template assembly & synthesis
+TaskCreate: Independent review (R1-R9)
+TaskCreate: Output & install (dual-write)
+```
 
 **执行规则**：
-1. 使用 TaskCreate 一次性创建全部任务
+1. 一次性调用上述全部 19 个 TaskCreate
 2. 每完成一步，立即 TaskUpdate 标记 completed
 3. 若某 Collector 失败（LOW_DATA/TIMEOUT），标记该任务 completed 并备注失败原因
-4. 阶段 1.5 必须等待全部 Collector 任务 completed 后才标记为 in_progress
+4. 阶段 1.5（Gate 1）必须等待全部 Collector 任务 completed 后才标记为 in_progress
 
 **失败处理**：若 TaskCreate 失败（API 限制/工具不可用），使用 `status.md` 文件作为降级方案，写入 `temp/{{NORMALIZED_NAME}}/source/status.md`。
 
