@@ -253,9 +253,19 @@ temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
 3. **脚本读取协议**：每个 Python 脚本启动时，**只读取自己目录下的 `status.md`**：
    - 若对应 script 状态为 `completed` → 跳过执行，直接返回
    - 若对应 script 状态为 `pending` → 将状态改为 `in_progress`，执行搜索，完成后改为 `completed`
-   - 若对应 script 状态为 `failed` → 可重试或跳过（根据重试策略）
-4. **Collector 失败**：若某子任务失败（LOW_DATA/TIMEOUT），标记该 script `failed` 并备注原因
-5. **阶段 1.5**：必须读取全部 6 个 Collector 的 `status.md`，确认所有子任务状态为 `completed`/`failed` 后才启动
+   - 若对应 script 状态为 `failed` → 进入重试协议（第 4 条）
+4. **重试协议（指数退避，最多 3 次）**：
+   - `data_exists = true` 时，读取所有 `failed` 子任务并逐个重试
+   - `data_exists = false` 时，首次搜索失败后立即应用重试
+   | 尝试 | 延迟 | 动作 |
+   |------|------|------|
+   | 第 1 次 | 0s | 直接执行搜索 |
+   | 第 2 次 | 2s | 若第 1 次失败，等待 2 秒后重试 |
+   | 第 3 次 | 4s | 若第 2 次失败，等待 4 秒后重试 |
+   | 最终 | — | 若第 3 次仍失败，标记 `failed` 并记录错误 |
+   - 指数退避公式：`delay = 2^(attempt-1)` 秒
+5. **Collector 失败**：若某子任务最终失败（LOW_DATA/TIMEOUT/HTTP 429/SSL 错误等），标记该 script `failed` 并备注原因
+6. **阶段 1.5**：必须读取全部 6 个 Collector 的 `status.md`，确认所有子任务状态为 `completed`/`failed` 后才启动
 
 #### 0.6.4 降级方案
 
@@ -271,10 +281,10 @@ temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
 
 | `data_exists` | 动作 |
 |---------------|------|
-| `true` | **跳过所有搜索**，直接读取 `temp/{{NORMALIZED_NAME}}/source/` 下已有 `.md` 文件，进入阶段 1.5 |
+| `true` | **增量搜索**：读取 6 个 `collector_xx/status.md`，只执行 `pending`/`failed` 的子任务；`completed` 的子任务跳过。进入阶段 1.5 |
 | `false` | 使用归一化后的名称进行搜索下载 |
 
-**前置操作 1：创建所有 Collector 目录**
+**前置操作 1：创建所有 Collector 目录（幂等）**
 ```bash
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_01
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_02
@@ -284,7 +294,7 @@ mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_05
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_06
 mkdir -p temp/{{NORMALIZED_NAME}}/source/gate0
 ```
-**注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。
+**注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。`mkdir -p` 是幂等的——目录已存在时跳过。当 `data_exists=true` 时，目录和 status.md 已存在，此步骤安全执行。
 
 **核心原则**：6 个 Agent 严格分工，各扫门前雪，禁止越界。
 
