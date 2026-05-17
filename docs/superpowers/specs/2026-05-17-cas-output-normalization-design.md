@@ -1,6 +1,6 @@
 ---
 name: cas-output-normalization
-description: Unified directory structure, naming convention, and status.md-based dedup for CAS engine
+description: Unified directory structure, naming convention, and per-collector status.md for CAS engine
 ---
 
 # CAS 输出规范化设计
@@ -17,59 +17,43 @@ description: Unified directory structure, naming convention, and status.md-based
 
 ## 方案
 
-### 1. status.md 共享状态板
+### 1. 每个 Collector 独立 status.md
 
-在 `temp/{{NORMALIZED_NAME}}/source/status.md` 创建任务清单，作为所有 collector 脚本执行进度的唯一真相源。同时通过 `TaskCreate`/`TaskUpdate` 提供 UI 层进度展示。
+在每个 `temp/{{NORMALIZED_NAME}}/source/collector_xx/` 目录下创建 `status.md`，只包含该 Collector 的子任务状态。
 
-**格式**：
+**文件位置**：
+```
+temp/{{NORMALIZED_NAME}}/source/collector_01/status.md
+temp/{{NORMALIZED_NAME}}/source/collector_02/status.md
+temp/{{NORMALIZED_NAME}}/source/collector_03/status.md
+temp/{{NORMALIZED_NAME}}/source/collector_04/status.md
+temp/{{NORMALIZED_NAME}}/source/collector_05/status.md
+temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
+```
+
+**协议格式**（SKILL.md 只定义协议，脚本按协议读写）：
 
 ```markdown
-# CAS Pipeline Status — {{NAME}} (Normalized: {{NORMALIZED_NAME}})
+# Status — {{COLLECTOR_NAME}}
 
 **Created**: YYYY-MM-DDTHH:MM:SS
 **Last Updated**: YYYY-MM-DDTHH:MM:SS
-**Language**: zh-CN|en
 
-## Phase 0: Gate & Setup
-| Step | Task | Status | Script | Output |
-|------|------|--------|--------|--------|
-| 0.1 | Identity verification | pending | duckduckgo_search.py | gate0/duckduckgo_results.md |
-| 0.2 | Language lock | pending | — | — |
-| 0.3 | Parameter parsing | pending | — | — |
-
-## Phase 1: Collectors
-| Step | Task | Status | Script | Output |
-|------|------|--------|--------|--------|
-| 1.1 | Collector 01 Career | pending | academic_search.py | collector_01/academic_results.md |
-| 1.2 | Collector 01 Career | pending | github_search.py | collector_01/github_results.md |
-| ... | ... | ... | ... | ... |
-
-## Phase 1.5: Quality Gate
-| Step | Task | Status | Notes |
-|------|------|--------|-------|
-| 1.5.1 | Gate 1 quality check | pending | — |
-
-## Phase 2: Cognitive Analysis
-| Step | Task | Status | Notes |
-|------|------|--------|-------|
-| 2.1 | 6-dimension scoring (D1-D6) | pending | — |
-
-## Phase 3-6: Remaining
-| Step | Task | Status | Notes |
-|------|------|--------|-------|
-| 3.1 | Archetype blending | pending | — |
-| 5.1 | Template assembly | pending | — |
-| 5.5 | Independent review (R1-R9) | pending | — |
-| 6.1 | Output & install | pending | — |
+## Sub-tasks
+| Script | Status | Output | Notes |
+|--------|--------|--------|-------|
+| xxx_search.py | pending | xxx_results.md | — |
 ```
 
 **状态标记**：`pending` → `in_progress` → `completed` / `failed`
 
-**每个 Agent 执行前必须先读 status.md**：
-1. status.md 不存在 → 创建（步骤 0.6 初始化），所有任务标记 pending
-2. status.md 存在 → 只执行 pending/failed 的任务，跳过 completed
-3. 执行完成后更新对应行为 completed + 完成时间
-4. 同时 `TaskUpdate` 标记对应 Task 状态，保持 UI 层和文件层一致
+**脚本读取协议**：
+- 每个 Python 脚本启动时，**只读取自己目录下的 `status.md`**
+- 若对应 script 状态为 `completed` → 跳过执行，直接返回
+- 若对应 script 状态为 `pending` → 将状态改为 `in_progress`，执行搜索，完成后改为 `completed`
+- 若对应 script 状态为 `failed` → 可重试或跳过（根据重试策略）
+
+**阶段 1.5 检查**：读取全部 6 个 Collector 的 `status.md`，确认所有子任务为 `completed`/`failed` 后才启动
 
 ### 2. 统一临时目录
 
@@ -99,16 +83,16 @@ description: Unified directory structure, naming convention, and status.md-based
 | 步骤 | 修改内容 |
 |------|---------|
 | 步骤 0.2 语言表 | "文件命名"列：中文输入也改为英文小写下划线，内容跟随锁定语言 |
-| 步骤 0.5 临时目录 | 增加 status.md 创建/读取协议，替代 data_exists 全有/全无判断 |
-| 步骤 0.6 | 新增：TaskCreate + status.md 双轨创建，定义格式、更新规则、脚本读取协议 |
-| 步骤 1 Agent 执行 | 每个 Agent 执行前增加"读 status.md → 判重 → 只执行 pending 任务"逻辑 |
-| 步骤 1.5 | 读取 status.md 判断完成度，而非硬编码读 6 个文件 |
+| 步骤 0.5 临时目录 | 增加 per-collector status.md 协议，替代 data_exists 全有/全无判断 |
+| 步骤 0.6 | 新增：TaskCreate + 6 个独立 status.md，定义协议格式、更新规则、脚本读取协议 |
+| 步骤 1 Agent 执行 | 每个 Agent 执行前增加"读自己的 status.md → 判重 → 只执行 pending 任务"逻辑 |
+| 步骤 1.5 | 读取 6 个 status.md 判断完成度 |
 | 步骤 6.1 文件名 | 中文输入也统一为英文小写下划线命名 |
-| 铁律 | 增加第17条：同名归一化铁律 + status.md 复用规则 |
+| 铁律 | 增加第17条：同名归一化铁律 + per-collector status.md 复用规则 |
 
 ## 自审
 
 - [x] 无 TBD/TODO 占位符
-- [x] 内部一致：status.md 目录和 Agent 文件目录都使用归一化英文名
+- [x] 内部一致：per-collector status.md 目录和 Agent 文件目录都使用归一化英文名
 - [x] 范围聚焦：只改 SKILL.md 规则和文件命名，不改业务逻辑
 - [x] 需求明确：同一人同一目录，先查后补，不重复下载
