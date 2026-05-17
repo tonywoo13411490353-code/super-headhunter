@@ -183,9 +183,11 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 
 ### 步骤 0.6：创建流水线任务列表（强制）
 
-**铁律**：临时文件夹创建后，必须立即创建完整 todolist。禁止在无任何 Task 的情况下进入阶段 1。
+**铁律**：临时文件夹创建后，必须立即创建完整任务追踪。禁止在无任何 Task 的情况下进入阶段 1。
 
-**执行方式**：按以下列表**逐个调用 TaskCreate**（不可省略、不可跳过、不可合并）：
+#### 0.6.1 TaskCreate（UI 进度层）
+
+按以下列表**逐个调用 TaskCreate**（不可省略、不可跳过、不可合并）：
 
 ```
 TaskCreate: Gate 0 — Identity verification & disambiguation
@@ -209,13 +211,85 @@ TaskCreate: Independent review (R1-R9)
 TaskCreate: Output & install (dual-write)
 ```
 
-**执行规则**：
-1. 一次性调用上述全部 19 个 TaskCreate
-2. 每完成一步，立即 TaskUpdate 标记 completed
-3. 若某 Collector 失败（LOW_DATA/TIMEOUT），标记该任务 completed 并备注失败原因
-4. 阶段 1.5（Gate 1）必须等待全部 Collector 任务 completed 后才标记为 in_progress
+#### 0.6.2 status.md（脚本层真相源）
 
-**失败处理**：若 TaskCreate 失败（API 限制/工具不可用），使用 `status.md` 文件作为降级方案，写入 `temp/{{NORMALIZED_NAME}}/source/status.md`。
+**同时写入 `status.md` 文件**。这是 Collector 脚本执行前读取进度的唯一数据源，必须与 Task 状态保持一致。
+
+**文件路径**：`temp/{{NORMALIZED_NAME}}/source/status.md`
+
+**初始内容模板**（使用 `Write` 工具写入）：
+
+```markdown
+# CAS Pipeline Status — {{NAME}} (Normalized: {{NORMALIZED_NAME}})
+
+**Created**: YYYY-MM-DDTHH:MM:SS
+**Last Updated**: YYYY-MM-DDTHH:MM:SS
+**Language**: zh-CN|en
+
+## Phase 0: Gate & Setup
+| Step | Task | Status | Script | Output |
+|------|------|--------|--------|--------|
+| 0.1 | Identity verification | pending | duckduckgo_search.py | gate0/duckduckgo_results.md |
+| 0.2 | Language lock | pending | — | — |
+| 0.3 | Parameter parsing | pending | — | — |
+
+## Phase 1: Collectors
+| Step | Task | Status | Script | Output |
+|------|------|--------|--------|--------|
+| 1.1 | Collector 01 Career | pending | academic_search.py | collector_01/academic_results.md |
+| 1.2 | Collector 01 Career | pending | github_search.py | collector_01/github_results.md |
+| 1.3 | Collector 01 Career | pending | webpage_search.py | collector_01/webpage_results.md |
+| 1.4 | Collector 02 Interview | pending | duckduckgo_search.py | collector_02/duckduckgo_results.md |
+| 1.5 | Collector 02 Interview | pending | webpage_search.py | collector_02/webpage_results.md |
+| 1.6 | Collector 03 Expression | pending | duckduckgo_search.py | collector_03/duckduckgo_results.md |
+| 1.7 | Collector 03 Expression | pending | reddit_search.py | collector_03/reddit_results.md |
+| 1.8 | Collector 04 Peer eval | pending | duckduckgo_search.py | collector_04/duckduckgo_results.md |
+| 1.9 | Collector 04 Peer eval | pending | reddit_search.py | collector_04/reddit_results.md |
+| 1.10 | Collector 05 Decision | pending | duckduckgo_search.py | collector_05/duckduckgo_results.md |
+| 1.11 | Collector 05 Decision | pending | webpage_search.py | collector_05/webpage_results.md |
+| 1.12 | Collector 06 Timeline | pending | duckduckgo_search.py | collector_06/duckduckgo_results.md |
+| 1.13 | Collector 06 Timeline | pending | webpage_search.py | collector_06/webpage_results.md |
+
+## Phase 1.5: Quality Gate
+| Step | Task | Status | Notes |
+|------|------|--------|-------|
+| 1.5.1 | Gate 1 quality check | pending | — |
+| 1.5.2 | Position diagnosis | pending | — |
+| 1.5.3 | Lock position | pending | — |
+
+## Phase 2: Cognitive Analysis
+| Step | Task | Status | Notes |
+|------|------|--------|-------|
+| 2.1 | 6-dimension scoring (D1-D6) | pending | — |
+| 2.2 | Description extraction | pending | — |
+
+## Phase 3-6: Remaining
+| Step | Task | Status | Notes |
+|------|------|--------|-------|
+| 3.1 | Archetype blending | pending | — |
+| 5.1 | Template assembly | pending | — |
+| 5.5 | Independent review (R1-R9) | pending | — |
+| 6.1 | Output & install | pending | — |
+```
+
+**状态标记**：`pending` → `in_progress` → `completed` / `failed`
+
+#### 0.6.3 执行规则
+
+1. **初始化**：19 个 `TaskCreate` + `status.md` 文件写入，必须全部完成才允许进入阶段 1
+2. **双轨更新**：每完成一步，同时执行：
+   - `TaskUpdate` 标记 completed（UI 层）
+   - 读取 `status.md` → 找到对应行 → 将 `pending` 改为 `completed`（或 `failed`）→ `Write` 回写（文件层）
+3. **脚本读取协议**：每个 Collector 脚本启动时，必须先读取 `status.md`：
+   - 若对应行状态为 `completed` → 跳过执行，直接返回
+   - 若对应行状态为 `pending` → 将状态改为 `in_progress`（可选），执行搜索，完成后改为 `completed`
+   - 若对应行状态为 `failed` → 可重试或跳过（根据重试策略）
+4. **Collector 失败**：若某 Collector 失败（LOW_DATA/TIMEOUT），标记该任务 `failed` 并备注原因
+5. **阶段 1.5**：必须等待 Phase 1 中全部 Collector 行状态为 `completed`/`failed` 后才启动
+
+#### 0.6.4 降级方案
+
+若 `TaskCreate` 失败（API 限制/工具不可用），`status.md` 文件仍然必须写入并更新。此时仅依靠 `status.md` 作为唯一进度追踪源。
 
 ---
 
