@@ -217,7 +217,7 @@ mkdir -p temp/{{NORMALIZED_NAME}}/source/{check,collector_01,collector_02,collec
 按以下列表**逐个调用 TaskCreate**（不可省略、不可跳过、不可合并）：
 
 ```
-TaskCreate: Gate 0 — Identity verification & disambiguation
+TaskCreate: check — Identity verification & disambiguation
 TaskCreate: Language lock — Detect and lock output language
 TaskCreate: Parameter parsing — Extract NAME and POSITION from input
 TaskCreate: Collector 01 — Career trajectory (academic/github/webpage)
