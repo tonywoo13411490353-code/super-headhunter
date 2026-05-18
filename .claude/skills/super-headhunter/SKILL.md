@@ -203,6 +203,11 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 **Windows 兼容**：使用 `pathlib.Path` 处理路径，禁止硬编码 `/` 或 `\`。
 **写入工具**：使用 `write_file` 工具写入上述路径。
 
+**创建目录**（幂等，一次创建全部）：
+```bash
+mkdir -p temp/{{NORMALIZED_NAME}}/source/{check,collector_01,collector_02,collector_03,collector_04,collector_05,collector_06,articles,transcripts,audio,books}
+```
+
 ### 步骤 0.6：创建流水线任务列表（强制）
 
 **铁律**：临时文件夹创建后，必须立即创建完整任务追踪。禁止在无任何 Task 的情况下进入阶段 1。
@@ -299,14 +304,9 @@ temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
 
 **执行方式**：
 
-1. **创建目录**（幂等）：
-```bash
-mkdir -p temp/{{NORMALIZED_NAME}}/source/{articles,transcripts,audio,books}
-```
+1. **解析 URL**：逐个读取 `collector_01~06/` 下的 `*_results.md`，提取每个 `## 结果 N` 的真实 URL（如果是 DDG 重定向链接，从 `uddg` 参数解码）
 
-2. **解析 URL**：逐个读取 `collector_01~06/` 下的 `*_results.md`，提取每个 `## 结果 N` 的真实 URL（如果是 DDG 重定向链接，从 `uddg` 参数解码）
-
-3. **分类下载**：
+2. **分类下载**：
 | URL 类型 | 脚本 | 输出目录 |
 |---------|------|---------|
 | 网页文章（Wikipedia、BBC、新闻、博客、传记页） | `script/fetch_article.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `articles/` |
@@ -338,17 +338,11 @@ mkdir -p temp/{{NORMALIZED_NAME}}/source/{articles,transcripts,audio,books}
 | `true` | **增量搜索**：读取 6 个 `collector_xx/status.md`，只执行 `pending`/`failed` 的子任务；`completed` 的子任务跳过。进入阶段 1.5 |
 | `false` | 使用归一化后的名称进行搜索下载 |
 
-**前置操作 1：创建所有 Collector 目录（幂等）**
-```bash
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_01
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_02
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_03
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_04
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_05
-mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_06
-mkdir -p temp/{{NORMALIZED_NAME}}/source/check
-```
-**注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。`mkdir -p` 是幂等的——目录已存在时跳过。当 `data_exists=true` 时，目录和 status.md 已存在，此步骤安全执行。
+**前置操作 1：确认目录已存在**
+
+步骤 0.5 已一次性创建所有目录（collector_01~06、check、articles、transcripts、audio、books）。`mkdir -p` 是幂等的，无需重复创建。
+
+**注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。当 `data_exists=true` 时，目录和 status.md 已存在，此步骤直接跳过。
 
 **核心原则**：6 个 Agent 严格分工，各扫门前雪，禁止越界。
 
