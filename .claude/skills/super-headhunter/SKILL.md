@@ -227,6 +227,7 @@ TaskCreate: Collector 04 — Peer evaluations
 TaskCreate: Collector 05 — Decisions/controversies
 TaskCreate: Collector 06 — Timeline/biography
 TaskCreate: Write collector results to files (6 consolidated .md files)
+TaskCreate: Content download — parse URLs and download article/transcript content
 TaskCreate: Gate 1 quality check
 TaskCreate: Position diagnosis
 TaskCreate: Lock position
@@ -292,38 +293,12 @@ temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
    | 最终 | — | 若第 3 次仍失败，标记 `failed` 并记录错误 |
    - 指数退避公式：`delay = 2^(attempt-1)` 秒
 5. **Collector 失败**：若某子任务最终失败（LOW_DATA/TIMEOUT/HTTP 429/SSL 错误等），标记该 script `failed` 并备注原因
-6. **阶段 1.5**：必须读取全部 6 个 Collector 的 `status.md`，确认所有子任务状态为 `completed`/`failed` 后才启动
+6. **步骤 0.7：内容下载（强制）**：所有 Collector 子任务完成后，**必须**执行步骤 0.7 下载正文内容，不得跳过。
+7. **阶段 1.5**：必须确认步骤 0.7 已完成（articles/ 有文件），才可进入岗位诊断
 
 #### 0.6.4 降级方案
 
 若 `TaskCreate` 失败（API 限制/工具不可用），6 个 `status.md` 文件仍然必须写入并更新。此时仅依靠 `status.md` 作为唯一进度追踪源。
-
-### 步骤 0.7：内容下载（正文抓取）
-
-**目的**：Collector 搜索脚本只返回 URL 列表，本步骤负责将每个 URL 对应的实际内容下载到 `articles/`、`transcripts/`、`audio/` 目录，供后续阶段直接读取正文而非仅看链接。
-
-**执行方式**：
-
-1. **解析 URL**：逐个读取 `collector_01~06/` 下的 `*_results.md`，提取每个 `## 结果 N` 的真实 URL（如果是 DDG 重定向链接，从 `uddg` 参数解码）
-
-2. **分类下载**：
-| URL 类型 | 脚本 | 输出目录 |
-|---------|------|---------|
-| 网页文章（Wikipedia、BBC、新闻、博客、传记页） | `script/fetch_article.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `articles/` |
-| 名言/语录页（Wikiquote、A-Z Quotes） | `script/fetch_article.py` | `articles/` |
-| YouTube 视频 | `script/download_subtitles.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `transcripts/` |
-| 已有转录文本的页面（TED 全文转录、访谈文字版） | `script/fetch_article.py` | `transcripts/` |
-| 播客/音频 RSS | `script/download_podcast.py` | `audio/` |
-| PDF/书籍 | `read_file` 或手动下载 | `books/` |
-
-4. **跳过规则**：
-- GitHub 仓库、LinkedIn、社交主页 → 跳过
-- 403/SSL 失败 → 记录错误，不重试超过 1 次
-- 重复 URL（多个 collector 返回同一来源）→ 只下载一次
-
-5. **完成标准**：成功下载 ≥15 篇正文文件即视为通过，不追求 100% 成功率
-
-**注意**：本步骤在阶段 1 Collector 搜索完成后、阶段 1.5 Review 之前执行。
 
 ---
 
@@ -424,7 +399,7 @@ python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <�
 
 **Coordinator 协调**：
 - 并行启动 6 个 Agent
-- 收到 4 个 [完成] 即可进入阶段 1.5
+- 收到 4 个 [完成] 即可进入步骤 0.7（内容下载）
 - 所有退出信号写入 `temp/{{NORMALIZED_NAME}}/source/status.md`
 
 ### 搜索规则（防污染）
@@ -434,7 +409,34 @@ python script/search_engines/webpage_search.py "{{NAME}} biography timeline" <�
 - **一手来源优先**：邮件列表、股东信、专利、GitHub commit、法庭文件 > 传记 > 媒体报道
 - **每个事实标注来源**：URL + [HIGH]/[MED]/[LOW] 可信度
 
-### 步骤 0.7：本地素材收集（多媒体处理）
+### 步骤 0.7：内容下载（正文抓取）
+
+**目的**：Collector 搜索脚本只返回 URL 列表，本步骤负责将每个 URL 对应的实际内容下载到 `articles/`、`transcripts/`、`audio/` 目录，供后续阶段直接读取正文而非仅看链接。
+
+**铁律**：本步骤必须在所有 Collector 搜索完成后、阶段 1.5 Review 之前执行。禁止跳过。
+
+**执行方式**：
+
+1. **解析 URL**：逐个读取 `collector_01~06/` 下的 `*_results.md`，提取每个 `## 结果 N` 的真实 URL（如果是 DDG 重定向链接，从 `uddg` 参数解码）
+
+2. **分类下载**：
+| URL 类型 | 脚本 | 输出目录 |
+|---------|------|---------|
+| 网页文章（Wikipedia、BBC、新闻、博客、传记页） | `script/fetch_article.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `articles/` |
+| 名言/语录页（Wikiquote、A-Z Quotes） | `script/fetch_article.py` | `articles/` |
+| YouTube 视频 | `script/download_subtitles.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `transcripts/` |
+| 已有转录文本的页面（TED 全文转录、访谈文字版） | `script/fetch_article.py` | `transcripts/` |
+| 播客/音频 RSS | `script/download_podcast.py` | `audio/` |
+| PDF/书籍 | `read_file` 或手动下载 | `books/` |
+
+3. **跳过规则**：
+- GitHub 仓库、LinkedIn、社交主页 → 跳过
+- 403/SSL 失败 → 记录错误，不重试超过 1 次
+- 重复 URL（多个 collector 返回同一来源）→ 只下载一次
+
+4. **完成标准**：成功下载 ≥15 篇正文文件即视为通过，不追求 100% 成功率
+
+### 步骤 0.8：本地素材处理（多媒体，可选）
 
 用户可能提供本地多媒体文件，或 Agent 搜索发现可下载的音视频。统一处理：
 
