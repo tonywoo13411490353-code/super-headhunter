@@ -198,7 +198,12 @@
       "Bash(git commit *)",
       "Bash(mv temp/Alan_Turing/source/gate0 temp/Alan_Turing/source/check)",
       "Bash(mv temp/Hua_Tuo/source/gate0 temp/Hua_Tuo/source/check)",
-      "Bash(mv temp/Li_Shizhen/source/gate0 temp/Li_Shizhen/source/check)"
+      "Bash(mv temp/Li_Shizhen/source/gate0 temp/Li_Shizhen/source/check)",
+      "Bash(mkdir -p ~/.claude/agents)",
+      "Bash(mkdir -p .claude/agents)",
+      "Bash(cp \"/c/Users/TonyWoo/.claude/agents/alan_turing_计算机科学家.md\" \".claude/agents/alan_turing_计算机科学家.md\")",
+      "Bash(cp \"/c/Users/TonyWoo/.claude/agents/alan_turing_密码分析专家.md\" \".claude/agents/alan_turing_密码分析专家.md\")",
+      "Bash(cp \"/c/Users/TonyWoo/.claude/agents/alan_turing_AI哲学家.md\" \".claude/agents/alan_turing_AI哲学家.md\")"
     ]
   }
 }
