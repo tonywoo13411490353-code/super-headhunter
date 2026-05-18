@@ -165,17 +165,39 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 └── temp/
     └── {{NORMALIZED_NAME}}/
         └── source/
-            ├── collector_01_career.md      — Agent 1 职业轨迹
-            ├── collector_02_skills.md      — Agent 2 技能证据
-            ├── collector_03_decisions.md   — Agent 3 决策记录
-            ├── collector_04_peers.md       — Agent 4 同行评价
-            ├── collector_05_expression.md  — Agent 5 表达 DNA
-            ├── collector_06_recent.md      — Agent 6 最新动态
-            ├── books/                      # PDF 书籍/论文
-            ├── transcripts/                # 播客/视频字幕转录文本
-            ├── articles/                   # 长文章/博客
-            ├── audio/                      # 提取/下载的音频
-            └── raw/                        # 用户提供的原始素材
+            ├── normalize_info.json           — 名称归一化结果
+            ├── check/                        — Gate 0 身份验证搜索结果
+            │   ├── duckduckgo_results.md
+            │   └── webpage_results.md
+            ├── collector_01/                 — Agent 1 职业轨迹
+            │   ├── status.md
+            │   ├── academic_results.md
+            │   ├── github_results.md
+            │   └── webpage_results.md
+            ├── collector_02/                 — Agent 2 访谈/播客
+            │   ├── status.md
+            │   ├── duckduckgo_results.md
+            │   └── webpage_results.md
+            ├── collector_03/                 — Agent 3 表达/DNA
+            │   ├── status.md
+            │   ├── duckduckgo_results.md
+            │   └── reddit_results.md
+            ├── collector_04/                 — Agent 4 同行评价
+            │   ├── status.md
+            │   ├── duckduckgo_results.md
+            │   └── reddit_results.md
+            ├── collector_05/                 — Agent 5 决策/争议
+            │   ├── status.md
+            │   ├── duckduckgo_results.md
+            │   └── webpage_results.md
+            └── collector_06/                 — Agent 6 时间线
+                ├── status.md
+                ├── duckduckgo_results.md
+                └── webpage_results.md
+            ├── articles/                     # 抓取的网页正文（由内容下载步骤填充）
+            ├── transcripts/                  # 视频字幕/访谈转录（由内容下载步骤填充）
+            ├── audio/                        # 播客/音频文件（由内容下载步骤填充）
+            └── books/                        # PDF 书籍/论文（用户提供或下载）
 ```
 
 **Windows 兼容**：使用 `pathlib.Path` 处理路径，禁止硬编码 `/` 或 `\`。
@@ -270,6 +292,38 @@ temp/{{NORMALIZED_NAME}}/source/collector_06/status.md
 #### 0.6.4 降级方案
 
 若 `TaskCreate` 失败（API 限制/工具不可用），6 个 `status.md` 文件仍然必须写入并更新。此时仅依靠 `status.md` 作为唯一进度追踪源。
+
+### 步骤 0.7：内容下载（正文抓取）
+
+**目的**：Collector 搜索脚本只返回 URL 列表，本步骤负责将每个 URL 对应的实际内容下载到 `articles/`、`transcripts/`、`audio/` 目录，供后续阶段直接读取正文而非仅看链接。
+
+**执行方式**：
+
+1. **创建目录**（幂等）：
+```bash
+mkdir -p temp/{{NORMALIZED_NAME}}/source/{articles,transcripts,audio,books}
+```
+
+2. **解析 URL**：逐个读取 `collector_01~06/` 下的 `*_results.md`，提取每个 `## 结果 N` 的真实 URL（如果是 DDG 重定向链接，从 `uddg` 参数解码）
+
+3. **分类下载**：
+| URL 类型 | 脚本 | 输出目录 |
+|---------|------|---------|
+| 网页文章（Wikipedia、BBC、新闻、博客、传记页） | `script/fetch_article.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `articles/` |
+| 名言/语录页（Wikiquote、A-Z Quotes） | `script/fetch_article.py` | `articles/` |
+| YouTube 视频 | `script/download_subtitles.py <URL> <项目根目录> {{NORMALIZED_NAME}}` | `transcripts/` |
+| 已有转录文本的页面（TED 全文转录、访谈文字版） | `script/fetch_article.py` | `transcripts/` |
+| 播客/音频 RSS | `script/download_podcast.py` | `audio/` |
+| PDF/书籍 | `read_file` 或手动下载 | `books/` |
+
+4. **跳过规则**：
+- GitHub 仓库、LinkedIn、社交主页 → 跳过
+- 403/SSL 失败 → 记录错误，不重试超过 1 次
+- 重复 URL（多个 collector 返回同一来源）→ 只下载一次
+
+5. **完成标准**：成功下载 ≥15 篇正文文件即视为通过，不追求 100% 成功率
+
+**注意**：本步骤在阶段 1 Collector 搜索完成后、阶段 1.5 Review 之前执行。
 
 ---
 
