@@ -40,10 +40,10 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 **第一关：真实性检查**
 1. **调用搜索脚本验证**（搜索查询用 `{{NAME}}`，目录名用 `{{NORMALIZED_NAME}}`）：
    ```bash
-   python script/search_engines/duckduckgo_search.py "{{NAME}} 真实人物 维基百科" <项目根目录> {{NORMALIZED_NAME}} gate0 5
-   python script/search_engines/webpage_search.py "{{NAME}} biography" <项目根目录> {{NORMALIZED_NAME}} gate0 5
+   python script/search_engines/duckduckgo_search.py "{{NAME}} 真实人物 维基百科" <项目根目录> {{NORMALIZED_NAME}} check 5
+   python script/search_engines/webpage_search.py "{{NAME}} biography" <项目根目录> {{NORMALIZED_NAME}} check 5
    ```
-   - 读取脚本输出：`temp/{{NORMALIZED_NAME}}/source/gate0/duckduckgo_results.md` 和 `webpage_results.md`
+   - 读取脚本输出：`temp/{{NORMALIZED_NAME}}/source/check/duckduckgo_results.md` 和 `webpage_results.md`
    - 若结果为空或指向虚构角色（如"孙悟空"、"钢铁侠"），立即拦截：
      > ❌ Gate 0 未通过："{{NAME}}" 不是可验证的真实人物。请提供真实存在的公众人物。
    - 若结果存在但信息极少（<3 条可用结果），降级为「实验性 Agent」，扩大诚实边界
@@ -52,7 +52,7 @@ python script/normalize_name.py "{{NAME}}" <项目根目录>
 **第二关：同名消歧**
 1. **调用搜索脚本**：
    ```bash
-   python script/search_engines/duckduckgo_search.py "{{NAME}} 同名 多个 不同领域" <项目根目录> {{NORMALIZED_NAME}} gate0 5
+   python script/search_engines/duckduckgo_search.py "{{NAME}} 同名 多个 不同领域" <项目根目录> {{NORMALIZED_NAME}} check 5
    ```
 2. 读取结果，检查是否有多个知名同名人物
 3. 若发现多个同名人物，输出消歧菜单：
@@ -292,7 +292,7 @@ mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_03
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_04
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_05
 mkdir -p temp/{{NORMALIZED_NAME}}/source/collector_06
-mkdir -p temp/{{NORMALIZED_NAME}}/source/gate0
+mkdir -p temp/{{NORMALIZED_NAME}}/source/check
 ```
 **注意**：`{{NORMALIZED_NAME}}` 为归一化后的英文名称（如 `Alan_Turing`），由步骤 0.0 生成。`mkdir -p` 是幂等的——目录已存在时跳过。当 `data_exists=true` 时，目录和 status.md 已存在，此步骤安全执行。
 
